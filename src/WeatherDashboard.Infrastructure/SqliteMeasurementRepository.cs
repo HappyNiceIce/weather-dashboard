@@ -18,24 +18,61 @@ public sealed class SqliteMeasurementRepository : IMeasurementRepository
 
     public async Task SaveAsync(Measurement measurement)
     {
-        await using var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync();
+        try
+        {
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
 
-        var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO measurements (id, sensor_id, measurement_type, value, timestamp)
-            VALUES ($id, $sensorId, $type, $value, $timestamp);
-            """;
+            var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO measurements (id, sensor_id, measurement_type, value, timestamp)
+                VALUES ($id, $sensorId, $type, $value, $timestamp);
+                """;
 
-        command.Parameters.AddWithValue("$id", measurement.Id.ToString());
-        command.Parameters.AddWithValue("$sensorId", measurement.SensorId.ToString());
-        command.Parameters.AddWithValue("$type", measurement.Type.ToString());
-        command.Parameters.AddWithValue("$value", measurement.Value);
-        command.Parameters.AddWithValue(
-            "$timestamp",
-            measurement.Timestamp.ToString(DateFormat, CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("$id", measurement.Id.ToString());
+            command.Parameters.AddWithValue("$sensorId", measurement.SensorId.ToString());
+            command.Parameters.AddWithValue("$type", measurement.Type.ToString());
+            command.Parameters.AddWithValue("$value", measurement.Value);
+            command.Parameters.AddWithValue(
+                "$timestamp",
+                measurement.Timestamp.ToString(DateFormat, CultureInfo.InvariantCulture));
 
-        await command.ExecuteNonQueryAsync();
+            await command.ExecuteNonQueryAsync();
+        }
+        catch (SqliteException ex)
+        {
+            throw new DataAccessException("Unable to save measurement.", ex);
+        }
+    }
+
+    public async Task<Measurement?> FindByIdAsync(Guid id)
+    {
+        try
+        {
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
+
+            var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT id, sensor_id, measurement_type, value, timestamp
+                FROM measurements
+                WHERE id = $id;
+                """;
+
+            command.Parameters.AddWithValue("$id", id.ToString());
+
+            await using var reader = await command.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+            {
+                return null;
+            }
+
+            return MapMeasurement(reader);
+        }
+        catch (SqliteException ex)
+        {
+            throw new DataAccessException("Unable to read measurement.", ex);
+        }
     }
 
     public async Task<IReadOnlyList<Measurement>> ListBySensorAsync(
@@ -43,36 +80,43 @@ public sealed class SqliteMeasurementRepository : IMeasurementRepository
         DateTime from,
         DateTime to)
     {
-        var result = new List<Measurement>();
-
-        await using var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync();
-
-        var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT id, sensor_id, measurement_type, value, timestamp
-            FROM measurements
-            WHERE sensor_id = $sensorId
-              AND timestamp >= $from
-              AND timestamp <= $to
-            ORDER BY timestamp;
-            """;
-
-        command.Parameters.AddWithValue("$sensorId", sensorId.ToString());
-        command.Parameters.AddWithValue(
-            "$from",
-            from.ToUniversalTime().ToString(DateFormat, CultureInfo.InvariantCulture));
-        command.Parameters.AddWithValue(
-            "$to",
-            to.ToUniversalTime().ToString(DateFormat, CultureInfo.InvariantCulture));
-
-        await using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        try
         {
-            result.Add(MapMeasurement(reader));
-        }
+            var result = new List<Measurement>();
 
-        return result;
+            await using var connection = new SqliteConnection(_connectionString);
+            await connection.OpenAsync();
+
+            var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT id, sensor_id, measurement_type, value, timestamp
+                FROM measurements
+                WHERE sensor_id = $sensorId
+                  AND timestamp >= $from
+                  AND timestamp <= $to
+                ORDER BY timestamp;
+                """;
+
+            command.Parameters.AddWithValue("$sensorId", sensorId.ToString());
+            command.Parameters.AddWithValue(
+                "$from",
+                from.ToUniversalTime().ToString(DateFormat, CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue(
+                "$to",
+                to.ToUniversalTime().ToString(DateFormat, CultureInfo.InvariantCulture));
+
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                result.Add(MapMeasurement(reader));
+            }
+
+            return result;
+        }
+        catch (SqliteException ex)
+        {
+            throw new DataAccessException("Unable to read measurements.", ex);
+        }
     }
 
     private static Measurement MapMeasurement(SqliteDataReader reader)
