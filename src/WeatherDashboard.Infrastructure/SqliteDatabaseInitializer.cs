@@ -13,6 +13,8 @@ public sealed class SqliteDatabaseInitializer
 
     public async Task InitializeAsync()
     {
+        EnsureDatabaseDirectoryExists();
+
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
 
@@ -31,5 +33,16 @@ public sealed class SqliteDatabaseInitializer
             """;
 
         await command.ExecuteNonQueryAsync();
+    }
+
+    private void EnsureDatabaseDirectoryExists()
+    {
+        var builder = new SqliteConnectionStringBuilder(_connectionString);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(builder.DataSource));
+
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
     }
 }
