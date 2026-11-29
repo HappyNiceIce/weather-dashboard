@@ -21,3 +21,8 @@ secrets.json
 # Системні файли
 Thumbs.db
 .DS_Store
+
+# Локальна база SQLite
+*.db
+*.db-shm
+*.db-wal
